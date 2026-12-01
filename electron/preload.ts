@@ -21,12 +21,23 @@ const api: LetraBridge = {
   onOpenExternalFile: (cb) => {
     const listener = (
       _event: Electron.IpcRendererEvent,
-      payload: { filePath: string; content: string; title: string }
+      payload: { filePath: string; content: string; title: string; stagedAssetDir?: string | null }
     ) => cb(payload);
     ipcRenderer.on('letra:open-external-file', listener);
     return () => ipcRenderer.removeListener('letra:open-external-file', listener);
   },
 
+  onRecentFilesChanged: (cb) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      files: import('../shared/types').RecentFileEntry[]
+    ) => cb(files);
+    ipcRenderer.on('letra:recent-files-changed', listener);
+    return () => ipcRenderer.removeListener('letra:recent-files-changed', listener);
+  },
+
+  getRecentFiles: () => ipcRenderer.invoke('fs:get-recent-files'),
+  clearRecentFiles: () => ipcRenderer.invoke('fs:clear-recent-files'),
   openFileDialog: () => ipcRenderer.invoke('dialog:open-file'),
   readFile: (filePath) => ipcRenderer.invoke('fs:read-file', filePath),
   saveFile: (params) => ipcRenderer.invoke('fs:save-file', params),

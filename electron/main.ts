@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -34,6 +35,11 @@ import {
   releaseArchiveWorkDir,
   writeLetraArchive,
 } from './letraArchive';
+import {
+  clearRecentFilesStore,
+  loadRecentFiles,
+  recordRecentFile,
+} from './recentStore';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -202,6 +208,65 @@ function sendMenuAction(action: MenuActionEvent['action']) {
   mainWindow?.webContents.send('letra:menu-action', { action });
 }
 
+function formatShortPath(filePath: string): string {
+  const dir = path.dirname(filePath);
+  const home = os.homedir();
+  if (dir === home) return '~';
+  if (dir.startsWith(home + path.sep)) {
+    return `~${dir.slice(home.length)}`;
+  }
+  return dir;
+}
+
+function notifyRecentFilesChanged(files = loadRecentFiles()) {
+  buildAppMenu();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('letra:recent-files-changed', files);
+  }
+}
+
+function trackRecentFile(filePath: string) {
+  const updated = recordRecentFile(filePath);
+  notifyRecentFilesChanged(updated);
+}
+
+function buildOpenRecentSubmenu(): Electron.MenuItemConstructorOptions[] {
+  const recent = loadRecentFiles();
+  const items: Electron.MenuItemConstructorOptions[] =
+    recent.length > 0
+      ? recent.slice(0, 12).map((entry) => ({
+          label: `${entry.title}  —  ${formatShortPath(entry.filePath)}`,
+          click: async () => {
+            try {
+              const doc = await openDocumentFromPath(entry.filePath);
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('letra:open-external-file', doc);
+                mainWindow.focus();
+              } else {
+                pendingOpenFilePath = entry.filePath;
+                createWindow();
+              }
+            } catch {
+              notifyRecentFilesChanged(loadRecentFiles());
+            }
+          },
+        }))
+      : [{ label: 'No Recent Documents', enabled: false }];
+
+  return [
+    ...items,
+    { type: 'separator' },
+    {
+      label: 'Clear Recently Opened',
+      enabled: recent.length > 0,
+      click: () => {
+        const cleared = clearRecentFilesStore();
+        notifyRecentFilesChanged(cleared);
+      },
+    },
+  ];
+}
+
 function buildAppMenu() {
   const isMac = process.platform === 'darwin';
   const template: Electron.MenuItemConstructorOptions[] = [
@@ -229,6 +294,10 @@ function buildAppMenu() {
         { label: 'New Document', accelerator: 'CmdOrCtrl+N', click: () => sendMenuAction('new-file') },
         { label: 'Open File…', accelerator: 'CmdOrCtrl+O', click: () => sendMenuAction('open-file') },
         { label: 'Open Folder…', accelerator: 'CmdOrCtrl+Shift+O', click: () => sendMenuAction('open-folder') },
+        {
+          label: 'Open Recent',
+          submenu: buildOpenRecentSubmenu(),
+        },
         { type: 'separator' },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => sendMenuAction('save') },
         { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => sendMenuAction('save-as') },
@@ -265,6 +334,7 @@ function buildAppMenu() {
         { label: 'Rendered Preview', accelerator: 'CmdOrCtrl+3', click: () => sendMenuAction('view-preview') },
         { type: 'separator' },
         { label: 'Preview Settings', accelerator: 'CmdOrCtrl+Shift+P', click: () => sendMenuAction('toggle-preview-settings') },
+        { label: 'Focus Mode', accelerator: 'CmdOrCtrl+Shift+F', click: () => sendMenuAction('toggle-focus-mode') },
         { label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+\\', click: () => sendMenuAction('toggle-sidebar') },
         { type: 'separator' },
         {
@@ -297,11 +367,16 @@ function buildAppMenu() {
 }
 
 async function openDocumentFromPath(filePath: string): Promise<OpenedDocumentPayload> {
-  if (isLetraArchivePath(filePath)) {
-    return readLetraArchive(filePath);
-  }
-  const content = fs.readFileSync(filePath, 'utf8');
-  return { filePath, content, title: path.basename(filePath), stagedAssetDir: null };
+  const doc = isLetraArchivePath(filePath)
+    ? await readLetraArchive(filePath)
+    : {
+        filePath,
+        content: fs.readFileSync(filePath, 'utf8'),
+        title: path.basename(filePath),
+        stagedAssetDir: null,
+      };
+  trackRecentFile(filePath);
+  return doc;
 }
 
 function buildSaveDialogOptions(params: {
@@ -341,6 +416,7 @@ async function saveDocumentToPath(params: {
       stagedAssetDir: params.stagedAssetDir,
       sourceMdPath: params.sourceMdPath,
     });
+    trackRecentFile(saved.filePath);
     return {
       canceled: false,
       filePath: saved.filePath,
@@ -359,6 +435,7 @@ async function saveDocumentToPath(params: {
   if (params.stagedAssetDir) {
     releaseArchiveWorkDir(params.stagedAssetDir);
   }
+  trackRecentFile(params.targetPath);
   return {
     canceled: false,
     filePath: params.targetPath,
@@ -412,6 +489,91 @@ function createWindow() {
     }
   });
 
+  mainWindow.webContents.on('context-menu', (_event, params) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const menuItems: Electron.MenuItemConstructorOptions[] = [];
+
+    if (params.isEditable) {
+      if (params.misspelledWord && params.dictionarySuggestions.length > 0) {
+        for (const suggestion of params.dictionarySuggestions.slice(0, 5)) {
+          menuItems.push({
+            label: suggestion,
+            click: () => mainWindow?.webContents.replaceMisspelling(suggestion),
+          });
+        }
+        menuItems.push({
+          label: 'Add to Dictionary',
+          click: () =>
+            mainWindow?.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord),
+        });
+        menuItems.push({ type: 'separator' });
+      }
+
+      menuItems.push(
+        { role: 'cut', enabled: params.editFlags.canCut },
+        { role: 'copy', enabled: params.editFlags.canCopy || Boolean(params.selectionText?.trim()) },
+        { role: 'paste', enabled: params.editFlags.canPaste },
+        { role: 'pasteAndMatchStyle', label: 'Paste as Plain Text', enabled: params.editFlags.canPaste },
+        { type: 'separator' },
+        { role: 'selectAll', enabled: params.editFlags.canSelectAll },
+        { type: 'separator' },
+        { label: 'Find in Document…', click: () => sendMenuAction('find') },
+        { label: 'Import Image or Asset…', click: () => sendMenuAction('import-asset') }
+      );
+    } else {
+      const hasSelection = Boolean(params.selectionText?.trim());
+      menuItems.push({
+        label: 'Copy',
+        role: 'copy',
+        enabled: hasSelection || params.editFlags.canCopy,
+      });
+
+      if (params.linkURL) {
+        const linkUrl = params.linkURL;
+        menuItems.push(
+          { type: 'separator' },
+          {
+            label: 'Copy Link Address',
+            click: () => clipboard.writeText(linkUrl),
+          },
+          {
+            label: 'Open Link in Browser',
+            click: () => {
+              if (
+                linkUrl.startsWith('http://') ||
+                linkUrl.startsWith('https://') ||
+                linkUrl.startsWith('mailto:')
+              ) {
+                shell.openExternal(linkUrl);
+              }
+            },
+          }
+        );
+      }
+
+      if (params.mediaType === 'image') {
+        menuItems.push(
+          { type: 'separator' },
+          {
+            label: 'Copy Image',
+            click: () => mainWindow?.webContents.copyImageAt(params.x, params.y),
+          }
+        );
+      }
+
+      menuItems.push(
+        { type: 'separator' },
+        { role: 'selectAll' },
+        { type: 'separator' },
+        { label: 'Preview Settings', click: () => sendMenuAction('toggle-preview-settings') },
+        { label: 'Toggle Focus Mode', click: () => sendMenuAction('toggle-focus-mode') }
+      );
+    }
+
+    const contextMenu = Menu.buildFromTemplate(menuItems);
+    contextMenu.popup({ window: mainWindow });
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('mailto:')) {
       shell.openExternal(url);
@@ -461,6 +623,16 @@ function registerIpc() {
   nativeTheme.on('updated', () => {
     const resolved: ResolvedTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
     mainWindow?.webContents.send('theme:system-changed', resolved);
+  });
+
+  ipcMain.handle('fs:get-recent-files', async () => {
+    return loadRecentFiles();
+  });
+
+  ipcMain.handle('fs:clear-recent-files', async () => {
+    const cleared = clearRecentFilesStore();
+    notifyRecentFilesChanged(cleared);
+    return cleared;
   });
 
   ipcMain.handle('dialog:open-file', async (): Promise<OpenedDocumentPayload | null> => {

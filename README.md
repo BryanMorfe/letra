@@ -11,7 +11,8 @@
   - **Typography**: Switch between **Serif** and **Sans-Serif** fonts across headings and body text, adjust font size, and toggle **Divider After Heading**.
 - **Portable `.letra` Packages & Markdown** — Save new documents as plain `.md` (with a co-located `./assets/` folder) or as a self-contained **`.letra`** package (a compressed ZIP containing `document.md`, `manifest.json`, and `assets/`). Open, edit, and drop/paste images directly inside `.letra` packages, or convert seamlessly between `.md` and `.letra`.
 - **Adaptive Themes** — Light, Dark, and System (default, reacts live to OS appearance), plus optional White Paper Print Preview in Dark Mode.
-- **Multi-Tab Workspace & Sidebar** — Open multiple `.md` and `.letra` documents in tabs, browse local folders in the collapsible file tree, or jump across sections via the live Document Outline (TOC).
+- **Multi-Tab Workspace, Open Recent & Focus Mode** — Open multiple `.md` and `.letra` documents in tabs, pick up where you left off from **Open Recent** (in `File → Open Recent`, Top Bar, Sidebar, and the new-window Start Screen), or enter distraction-free **Focus Mode** (`⌘/Ctrl + Shift + F`).
+- **Native Right-Click Menus** — Context menus for Cut/Copy/Paste, spellcheck, link/image copy, and quick actions across both Raw and Rendered views.
 - **PDF & Standalone HTML Export** — Export crisp vector PDFs honoring Page settings, font choice, heading dividers, margins, and headers/footers, or export self-contained HTML documents.
 
 ---
@@ -23,7 +24,7 @@ Download the latest prebuilt release for macOS or Linux from the [GitHub Release
 ### macOS
 
 1. Download the macOS installer from [Releases](https://github.com/BryanMorfe/letra/releases/latest):
-   - **Apple Silicon (M1 / M2 / M3 / M4):** `Letra-0.2.0-arm64.dmg` (or `Letra-0.2.0-arm64-mac.zip`)
+   - **Apple Silicon (M1 / M2 / M3 / M4):** `Letra-0.3.0-arm64.dmg` (or `Letra-0.3.0-arm64-mac.zip`)
 2. Open the `.dmg` file and drag **Letra.app** into your **Applications** folder.
 3. Because prebuilt releases are currently ad-hoc signed (not Apple-notarized), clear the macOS quarantine flag once after copying to `/Applications`:
 
@@ -42,16 +43,16 @@ Download either the universal **AppImage** or the Debian/Ubuntu **`.deb`** packa
 #### Option 1: AppImage (Any Linux Distro)
 
 ```bash
-chmod +x Letra-0.2.0.AppImage
-./Letra-0.2.0.AppImage
+chmod +x Letra-0.3.0.AppImage
+./Letra-0.3.0.AppImage
 ```
 
-> **Note (Ubuntu 22.04+ / Fedora):** AppImages require `libfuse2`. On Ubuntu/Debian, install it with `sudo apt install libfuse2` (or `libfuse2t64` on Ubuntu 24.04+). If you run into Electron sandbox permissions on some distros, run with `./Letra-0.2.0.AppImage --no-sandbox`.
+> **Note (Ubuntu 22.04+ / Fedora):** AppImages require `libfuse2`. On Ubuntu/Debian, install it with `sudo apt install libfuse2` (or `libfuse2t64` on Ubuntu 24.04+). If you run into Electron sandbox permissions on some distros, run with `./Letra-0.3.0.AppImage --no-sandbox`.
 
 #### Option 2: Debian / Ubuntu (`.deb`)
 
 ```bash
-sudo apt install ./letra_0.2.0_amd64.deb
+sudo apt install ./letra_0.3.0_amd64.deb
 ```
 
 Then launch **Letra** from your application launcher or by running `letra` in your terminal.
@@ -68,6 +69,7 @@ Then launch **Letra** from your application launcher or by running `letra` in yo
 | Save as `.letra` Package | `⌘ ⌥ S` | `Ctrl + Alt + S` |
 | Raw / Split / Preview | `⌘ 1` / `⌘ 2` / `⌘ 3` | `Ctrl + 1` / `Ctrl + 2` / `Ctrl + 3` |
 | Preview Settings | `⌘ ⇧ P` | `Ctrl + Shift + P` |
+| Focus Mode | `⌘ ⇧ F` | `Ctrl + Shift + F` |
 | Toggle Sidebar | `⌘ \` | `Ctrl + \` |
 | Import Image / Asset | `⌘ ⇧ I` | `Ctrl + Shift + I` |
 | Export PDF / HTML | `⌘ E` / `⌘ ⇧ E` | `Ctrl + E` / `Ctrl + Shift + E` |

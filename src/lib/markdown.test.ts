@@ -33,6 +33,21 @@ title: Spec Sheet
     expect(res.html).toContain('<code>\\[...\\]</code>');
   });
 
+  it('preserves SVG path data for tall LaTeX delimiters (arrays, bmatrix, pmatrix)', () => {
+    const md = `$$
+\\left(\\begin{array}{c}0.5 \\\\0.33 \\\\1 \\\\ 0.8 \\\\0.5 \\\\0.22 \\\\1 \\\\0.31 \\\\0.1\\end{array}\\right)
+$$
+
+$$
+\\begin{bmatrix}0.5 & 0.33 & 1 \\\\0.8 & 0.5 & 0.22 \\\\1 & 0.31 & 0.1 \\end{bmatrix}
+$$`;
+    const res = renderMarkdown(md);
+    const svgPaths = res.html.match(/<path\b[^>]*>/g) || [];
+    const svgPathsWithD = res.html.match(/<path\b[^>]*\bd="[^"]+"/g) || [];
+    expect(svgPaths.length).toBeGreaterThanOrEqual(4);
+    expect(svgPathsWithD.length).toBe(svgPaths.length);
+  });
+
   it('extracts Mermaid diagrams into hydrated placeholders', () => {
     const md = '```mermaid\nflowchart LR\nA["Raw"] --> B["Rendered"]\n```';
     const res = renderMarkdown(md);

@@ -295,7 +295,8 @@ export function renderMarkdown(
       'xmlns',
       'encoding',
     ],
-    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|data|blob|letra-asset):|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i,
+    ADD_URI_SAFE_ATTR: ['d', 'viewBox', 'preserveAspectRatio'],
+    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|data|blob|letra-asset):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
   });
 
   // Compute crisp document metrics excluding YAML frontmatter & markdown syntax clutter

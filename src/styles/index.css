@@ -108,6 +108,8 @@ body,
   line-height: 1.72;
   word-wrap: break-word;
   overflow-wrap: break-word;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .letra-prose-force-light {

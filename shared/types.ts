@@ -77,6 +77,13 @@ export interface OpenedDocumentPayload {
   stagedAssetDir?: string | null;
 }
 
+export interface RecentFileEntry {
+  filePath: string;
+  title: string;
+  lastOpenedAt: string;
+  isArchive: boolean;
+}
+
 export interface SaveDocumentResult {
   canceled: boolean;
   filePath?: string;
@@ -135,6 +142,7 @@ export interface MenuActionEvent {
     | 'view-preview'
     | 'toggle-page-mode'
     | 'toggle-preview-settings'
+    | 'toggle-focus-mode'
     | 'toggle-sidebar'
     | 'theme-system'
     | 'theme-light'
@@ -148,7 +156,10 @@ export interface LetraBridge {
   onSystemThemeChange: (cb: (theme: ResolvedTheme) => void) => () => void;
   onMenuAction: (cb: (event: MenuActionEvent) => void) => () => void;
   onOpenExternalFile: (cb: (file: OpenedDocumentPayload) => void) => () => void;
+  onRecentFilesChanged: (cb: (files: RecentFileEntry[]) => void) => () => void;
 
+  getRecentFiles: () => Promise<RecentFileEntry[]>;
+  clearRecentFiles: () => Promise<RecentFileEntry[]>;
   openFileDialog: () => Promise<OpenedDocumentPayload | null>;
   readFile: (filePath: string) => Promise<OpenedDocumentPayload>;
   saveFile: (params: {

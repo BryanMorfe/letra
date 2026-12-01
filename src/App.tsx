@@ -10,6 +10,7 @@ import {
   type FileTreeNode,
   type OpenedDocumentPayload,
   type PageSettings,
+  type RecentFileEntry,
   type ResolvedTheme,
   type ThemeMode,
   type TypographyStyle,
@@ -18,6 +19,7 @@ import {
 import { MarkdownEditor, type MarkdownEditorHandle } from './components/MarkdownEditor';
 import { MarkdownPreview, type MarkdownPreviewHandle } from './components/MarkdownPreview';
 import { Sidebar } from './components/Sidebar';
+import { StartScreen } from './components/StartScreen';
 import { StatusBar } from './components/StatusBar';
 import { TabBar } from './components/TabBar';
 import { TopBar } from './components/TopBar';
@@ -36,6 +38,7 @@ import { WELCOME_MARKDOWN } from './lib/welcomeDocument';
 
 const STORAGE_KEY = 'letra:preferences:v2';
 const LEGACY_STORAGE_KEY = 'letra:preferences:v1';
+const WEB_RECENTS_KEY = 'letra:recent-files:web:v1';
 
 interface PersistedPreferences {
   themeMode: ThemeMode;
@@ -111,6 +114,17 @@ function loadPreferences(): PersistedPreferences {
   };
 }
 
+function loadWebRecentFiles(): RecentFileEntry[] {
+  try {
+    const raw = localStorage.getItem(WEB_RECENTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 function createTab(partial?: Partial<DocumentTab>): DocumentTab {
   const content = partial?.content ?? '# Untitled\n\n';
   return {
@@ -132,12 +146,13 @@ export const App: React.FC = () => {
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>('light');
   const resolvedTheme: ResolvedTheme = themeMode === 'system' ? systemTheme : themeMode;
 
-  // Layout & Preview Settings state
+  // Layout, Focus Mode & Preview Settings state
   const [viewMode, setViewMode] = useState<ViewMode>(initialPrefs.viewMode);
   const [canvasMode, setCanvasMode] = useState<CanvasMode>(initialPrefs.canvasMode);
   const [pageSettings, setPageSettings] = useState<PageSettings>(initialPrefs.pageSettings);
   const [forceWhitePaper, setForceWhitePaper] = useState<boolean>(initialPrefs.forceWhitePaper);
   const [previewSettingsOpen, setPreviewSettingsOpen] = useState<boolean>(false);
+  const [focusMode, setFocusMode] = useState<boolean>(false);
   const [assetStorageMode, setAssetStorageMode] = useState<AssetStorageMode>(initialPrefs.assetStorageMode);
   const [syncScroll, setSyncScroll] = useState<boolean>(initialPrefs.syncScroll);
   const [sidebarVisible, setSidebarVisible] = useState<boolean>(initialPrefs.sidebarVisible);
@@ -145,7 +160,7 @@ export const App: React.FC = () => {
   const [sidebarWidth, setSidebarWidth] = useState<number>(248);
   const [splitRatio, setSplitRatio] = useState<number>(initialPrefs.splitRatio);
 
-  // Documents / Multi-tab state
+  // Documents / Multi-tab & Start Screen state
   const [tabs, setTabs] = useState<DocumentTab[]>(() => [
     createTab({
       title: 'Welcome to Letra.md',
@@ -154,6 +169,10 @@ export const App: React.FC = () => {
     }),
   ]);
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
+  const [showStartScreen, setShowStartScreen] = useState<boolean>(true);
+  const [recentFiles, setRecentFiles] = useState<RecentFileEntry[]>(() =>
+    window.letra ? [] : loadWebRecentFiles()
+  );
 
   // Workspace File Tree state
   const [workspacePath, setWorkspacePath] = useState<string | null>(null);
@@ -176,6 +195,63 @@ export const App: React.FC = () => {
     setToastMessage(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToastMessage(null), 3200);
+  }, []);
+
+  // Load & subscribe to Recent Files
+  useEffect(() => {
+    if (!window.letra) return;
+    window.letra
+      .getRecentFiles()
+      .then(setRecentFiles)
+      .catch(() => {});
+    return window.letra.onRecentFilesChanged(setRecentFiles);
+  }, []);
+
+  const recordWebRecent = useCallback((filePath: string, title: string) => {
+    if (window.letra) return;
+    setRecentFiles((prev) => {
+      const next: RecentFileEntry[] = [
+        {
+          filePath,
+          title,
+          lastOpenedAt: new Date().toISOString(),
+          isArchive: isLetraArchivePath(filePath),
+        },
+        ...prev.filter((r) => r.filePath !== filePath),
+      ].slice(0, 15);
+      try {
+        localStorage.setItem(WEB_RECENTS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const handleClearRecentFiles = useCallback(async () => {
+    if (window.letra) {
+      const cleared = await window.letra.clearRecentFiles();
+      setRecentFiles(cleared);
+    } else {
+      setRecentFiles([]);
+      try {
+        localStorage.removeItem(WEB_RECENTS_KEY);
+      } catch {
+        // ignore
+      }
+    }
+    showToast('Cleared recent documents');
+  }, [showToast]);
+
+  const handleToggleFocusMode = useCallback(() => {
+    setFocusMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setShowStartScreen(false);
+        setPreviewSettingsOpen(false);
+      }
+      return next;
+    });
   }, []);
 
   // Close Preview Settings popover if user switches to Raw-only mode
@@ -256,8 +332,26 @@ export const App: React.FC = () => {
     });
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(newTab.id);
+    setShowStartScreen(false);
     setTimeout(() => editorRef.current?.focus(), 40);
   }, [tabs.length]);
+
+  const handleOpenWelcomeGuide = useCallback(() => {
+    const existing = tabs.find((t) => !t.filePath && t.title === 'Welcome to Letra.md');
+    if (existing) {
+      setActiveTabId(existing.id);
+      setShowStartScreen(false);
+      return;
+    }
+    const welcome = createTab({
+      title: 'Welcome to Letra.md',
+      content: WELCOME_MARKDOWN,
+      savedContent: WELCOME_MARKDOWN,
+    });
+    setTabs((prev) => [...prev, welcome]);
+    setActiveTabId(welcome.id);
+    setShowStartScreen(false);
+  }, [tabs]);
 
   const handleCloseTab = useCallback(
     (id: string) => {
@@ -281,6 +375,7 @@ export const App: React.FC = () => {
         });
         setTabs([fresh]);
         setActiveTabId(fresh.id);
+        setShowStartScreen(true);
         return;
       }
 
@@ -296,6 +391,7 @@ export const App: React.FC = () => {
   );
 
   const openDocumentInTab = useCallback((doc: OpenedDocumentPayload) => {
+    setShowStartScreen(false);
     setTabs((prev) => {
       const existing = prev.find((t) => t.filePath === doc.filePath);
       if (existing) {
@@ -338,14 +434,34 @@ export const App: React.FC = () => {
             Object.values(zip.files).find((f) => !f.dir && /\.(md|markdown)$/i.test(f.name));
           const text = mdEntry ? await mdEntry.async('string') : '';
           openDocumentInTab({ filePath: file.name, content: text, title: file.name });
+          recordWebRecent(file.name, file.name);
         } else {
           const text = await file.text();
           openDocumentInTab({ filePath: file.name, content: text, title: file.name });
+          recordWebRecent(file.name, file.name);
         }
       };
       input.click();
     }
-  }, [openDocumentInTab, showToast]);
+  }, [openDocumentInTab, recordWebRecent, showToast]);
+
+  const handleOpenRecentFile = useCallback(
+    async (filePath: string) => {
+      if (!window.letra) {
+        showToast('Reopening local paths is available in the desktop app');
+        return;
+      }
+      try {
+        const doc = await window.letra.readFile(filePath);
+        openDocumentInTab(doc);
+        showToast(`Opened ${doc.title}`);
+      } catch {
+        showToast('File could not be found or opened');
+        window.letra.getRecentFiles().then(setRecentFiles).catch(() => {});
+      }
+    },
+    [openDocumentInTab, showToast]
+  );
 
   const handleSaveFile = useCallback(
     async (options?: { forceSaveAs?: boolean; preferredFormat?: DocumentFormat }) => {
@@ -353,7 +469,6 @@ export const App: React.FC = () => {
       const preferredFormat = options?.preferredFormat;
 
       if (!window.letra) {
-        // Browser fallback: download as .md or .letra ZIP
         const baseName = activeTab.title.replace(/\.(md|markdown|txt|letra)$/i, '') || 'Untitled';
         const saveAsLetra =
           preferredFormat === 'letra' ||
@@ -390,6 +505,7 @@ export const App: React.FC = () => {
                 : t
             )
           );
+          recordWebRecent(`${baseName}.letra`, `${baseName}.letra`);
           showToast(`Downloaded ${baseName}.letra`);
         } else {
           const blob = new Blob([activeTab.content], { type: 'text/markdown;charset=utf-8' });
@@ -402,6 +518,7 @@ export const App: React.FC = () => {
           setTabs((prev) =>
             prev.map((t) => (t.id === activeTab.id ? { ...t, savedContent: t.content } : t))
           );
+          recordWebRecent(`${baseName}.md`, `${baseName}.md`);
           showToast(`Downloaded ${baseName}.md`);
         }
         return;
@@ -450,7 +567,7 @@ export const App: React.FC = () => {
         }
       }
     },
-    [activeTab, showToast, workspacePath]
+    [activeTab, recordWebRecent, showToast, workspacePath]
   );
 
   const handleOpenFolder = useCallback(async () => {
@@ -464,6 +581,7 @@ export const App: React.FC = () => {
       setFileTree(res.tree);
       setSidebarVisible(true);
       setSidebarTab('files');
+      setFocusMode(false);
       showToast('Workspace folder loaded');
     }
   }, [showToast]);
@@ -544,6 +662,7 @@ export const App: React.FC = () => {
   );
 
   const handleImportAssetDialog = useCallback(async () => {
+    setShowStartScreen(false);
     const imported = await triggerImportDialog({
       documentPath: activeTab.filePath,
       storageMode: assetStorageMode,
@@ -684,22 +803,31 @@ export const App: React.FC = () => {
           break;
         case 'view-raw':
           setViewMode('raw');
+          setShowStartScreen(false);
           break;
         case 'view-split':
           setViewMode('split');
+          setShowStartScreen(false);
           break;
         case 'view-preview':
           setViewMode('preview');
+          setShowStartScreen(false);
           break;
         case 'toggle-page-mode':
           setCanvasMode((m) => (m === 'page' ? 'open' : 'page'));
           setViewMode((v) => (v === 'raw' ? 'preview' : v));
+          setShowStartScreen(false);
           break;
         case 'toggle-preview-settings':
           setViewMode((v) => (v === 'raw' ? 'split' : v));
+          setShowStartScreen(false);
           setPreviewSettingsOpen((open) => !open);
           break;
+        case 'toggle-focus-mode':
+          handleToggleFocusMode();
+          break;
         case 'toggle-sidebar':
+          setFocusMode(false);
           setSidebarVisible((s) => !s);
           break;
         case 'theme-system':
@@ -712,6 +840,7 @@ export const App: React.FC = () => {
           setThemeMode('dark');
           break;
         case 'find':
+          setShowStartScreen(false);
           editorRef.current?.openSearch();
           break;
       }
@@ -735,30 +864,44 @@ export const App: React.FC = () => {
     handleOpenFile,
     handleOpenFolder,
     handleSaveFile,
+    handleToggleFocusMode,
     openDocumentInTab,
   ]);
 
-  // Keyboard shortcuts fallback when running outside Electron menus
+  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && focusMode && !previewSettingsOpen) {
+        setFocusMode(false);
+        return;
+      }
+
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
 
       if (e.key === '1') {
         e.preventDefault();
         setViewMode('raw');
+        setShowStartScreen(false);
       } else if (e.key === '2') {
         e.preventDefault();
         setViewMode('split');
+        setShowStartScreen(false);
       } else if (e.key === '3') {
         e.preventDefault();
         setViewMode('preview');
+        setShowStartScreen(false);
       } else if (e.key === '\\') {
         e.preventDefault();
+        setFocusMode(false);
         setSidebarVisible((v) => !v);
+      } else if (e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        handleToggleFocusMode();
       } else if (e.shiftKey && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setViewMode((v) => (v === 'raw' ? 'split' : v));
+        setShowStartScreen(false);
         setPreviewSettingsOpen((open) => !open);
       } else if (!window.letra && e.key.toLowerCase() === 's') {
         e.preventDefault();
@@ -774,7 +917,14 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleExportHtml, handleExportPdf, handleSaveFile]);
+  }, [
+    focusMode,
+    handleExportHtml,
+    handleExportPdf,
+    handleSaveFile,
+    handleToggleFocusMode,
+    previewSettingsOpen,
+  ]);
 
   // Drag resize for split pane
   const startSplitResize = (e: React.MouseEvent) => {
@@ -814,18 +964,27 @@ export const App: React.FC = () => {
   };
 
   const isDirty = activeTab.content !== activeTab.savedContent;
+  const showSidebarNow = sidebarVisible && !focusMode;
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-[var(--letra-chrome-bg)] text-[var(--letra-fg)]">
       {/* Top Window Chrome */}
       <TopBar
         isMac={isMac}
+        focusMode={focusMode}
+        onToggleFocusMode={handleToggleFocusMode}
         sidebarVisible={sidebarVisible}
         onToggleSidebar={() => setSidebarVisible((v) => !v)}
         viewMode={viewMode}
-        onChangeViewMode={setViewMode}
+        onChangeViewMode={(mode) => {
+          setViewMode(mode);
+          setShowStartScreen(false);
+        }}
         canvasMode={canvasMode}
-        onChangeCanvasMode={setCanvasMode}
+        onChangeCanvasMode={(mode) => {
+          setCanvasMode(mode);
+          setShowStartScreen(false);
+        }}
         pageSettings={pageSettings}
         onChangePageSettings={setPageSettings}
         previewSettingsOpen={previewSettingsOpen}
@@ -836,8 +995,12 @@ export const App: React.FC = () => {
         themeMode={themeMode}
         onChangeThemeMode={setThemeMode}
         isDirty={isDirty}
+        recentFiles={recentFiles}
         onNewFile={handleNewTab}
         onOpenFile={handleOpenFile}
+        onOpenFolder={handleOpenFolder}
+        onOpenRecentFile={handleOpenRecentFile}
+        onClearRecentFiles={handleClearRecentFiles}
         onSaveFile={() => handleSaveFile({ forceSaveAs: false })}
         onSaveAsMarkdown={() => handleSaveFile({ forceSaveAs: true, preferredFormat: 'md' })}
         onSaveAsLetra={() => handleSaveFile({ forceSaveAs: true, preferredFormat: 'letra' })}
@@ -847,34 +1010,46 @@ export const App: React.FC = () => {
         exporting={exporting}
       />
 
-      {/* Multi-Tab Document Bar */}
-      <TabBar
-        tabs={tabs}
-        activeTabId={activeTab.id}
-        onSelectTab={setActiveTabId}
-        onCloseTab={handleCloseTab}
-        onNewTab={handleNewTab}
-      />
+      {/* Multi-Tab Document Bar (hidden in Focus Mode) */}
+      {!focusMode && (
+        <TabBar
+          tabs={tabs}
+          activeTabId={activeTab.id}
+          showStartScreen={showStartScreen}
+          onShowStartScreen={() => setShowStartScreen(true)}
+          onSelectTab={(id) => {
+            setActiveTabId(id);
+            setShowStartScreen(false);
+          }}
+          onCloseTab={handleCloseTab}
+          onNewTab={handleNewTab}
+        />
+      )}
 
-      {/* Main Content Area: Sidebar + Editor / Preview */}
+      {/* Main Content Area: Sidebar + Start Screen or Editor/Preview */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
-        {sidebarVisible && (
+        {showSidebarNow && (
           <>
             <div style={{ width: `${sidebarWidth}px` }} className="shrink-0 h-full">
               <Sidebar
                 activeTab={sidebarTab}
                 onChangeTab={setSidebarTab}
+                onCollapseSidebar={() => setSidebarVisible(false)}
                 workspacePath={workspacePath}
                 fileTree={fileTree}
-                activeFilePath={activeTab.filePath}
-                headings={rendered.headings}
+                recentFiles={recentFiles}
+                activeFilePath={showStartScreen ? null : activeTab.filePath}
+                headings={showStartScreen ? [] : rendered.headings}
                 onOpenFolder={handleOpenFolder}
+                onOpenFile={handleOpenFile}
+                onOpenRecentFile={handleOpenRecentFile}
                 onRefreshFolder={handleRefreshFolder}
                 onOpenFileFromTree={handleOpenFileFromTree}
                 onCreateFile={handleCreateFile}
                 onCreateFolder={handleCreateFolder}
                 onDeletePath={handleDeletePath}
                 onSelectHeading={(id) => {
+                  setShowStartScreen(false);
                   if (viewMode === 'raw') setViewMode('split');
                   setTimeout(() => previewRef.current?.scrollToHeading(id), 30);
                 }}
@@ -888,96 +1063,110 @@ export const App: React.FC = () => {
           </>
         )}
 
-        {/* Editor & Preview Split Surface */}
-        <main ref={workspaceContainerRef} className="flex flex-1 min-w-0 h-full overflow-hidden">
-          {viewMode !== 'preview' && (
-            <div
-              style={viewMode === 'split' ? { width: `${splitRatio * 100}%` } : { width: '100%' }}
-              className="h-full min-w-0 overflow-hidden"
-            >
-              <MarkdownEditor
-                ref={editorRef}
-                value={activeTab.content}
-                onChange={updateActiveContent}
-                theme={resolvedTheme}
-                fontSizePx={14}
-                showLineNumbers={true}
-                wordWrap={true}
-                onImportFiles={handleImportDroppedOrPastedFiles}
-                onTriggerImportDialog={handleImportAssetDialog}
-                onScrollRatio={(ratio) => {
-                  if (syncScroll && viewMode === 'split') {
-                    previewRef.current?.scrollToRatio(ratio);
-                  }
-                }}
-              />
-            </div>
-          )}
+        {showStartScreen ? (
+          <StartScreen
+            recentFiles={recentFiles}
+            onNewDocument={handleNewTab}
+            onOpenFile={handleOpenFile}
+            onOpenFolder={handleOpenFolder}
+            onOpenWelcomeGuide={handleOpenWelcomeGuide}
+            onOpenRecentFile={handleOpenRecentFile}
+            onClearRecentFiles={handleClearRecentFiles}
+          />
+        ) : (
+          <main ref={workspaceContainerRef} className="flex flex-1 min-w-0 h-full overflow-hidden">
+            {viewMode !== 'preview' && (
+              <div
+                style={viewMode === 'split' ? { width: `${splitRatio * 100}%` } : { width: '100%' }}
+                className="h-full min-w-0 overflow-hidden"
+              >
+                <MarkdownEditor
+                  ref={editorRef}
+                  value={activeTab.content}
+                  onChange={updateActiveContent}
+                  theme={resolvedTheme}
+                  fontSizePx={14}
+                  showLineNumbers={true}
+                  wordWrap={true}
+                  hideToolbar={focusMode}
+                  onImportFiles={handleImportDroppedOrPastedFiles}
+                  onTriggerImportDialog={handleImportAssetDialog}
+                  onScrollRatio={(ratio) => {
+                    if (syncScroll && viewMode === 'split') {
+                      previewRef.current?.scrollToRatio(ratio);
+                    }
+                  }}
+                />
+              </div>
+            )}
 
-          {viewMode === 'split' && (
-            <div
-              onMouseDown={startSplitResize}
-              onDoubleClick={() => setSplitRatio(0.5)}
-              title="Drag to resize · Double-click to reset 50/50"
-              className="w-[5px] bg-[var(--letra-border)]/70 hover:bg-indigo-500/50 active:bg-indigo-500 cursor-col-resize transition-colors shrink-0 relative z-10"
-            />
-          )}
-
-          {viewMode !== 'raw' && (
-            <div
-              style={
-                viewMode === 'split' ? { width: `${(1 - splitRatio) * 100}%` } : { width: '100%' }
-              }
-              className="h-full min-w-0 overflow-hidden"
-            >
-              <MarkdownPreview
-                ref={previewRef}
-                html={rendered.html}
-                documentTitle={rendered.frontmatterTitle || activeTab.title}
-                theme={resolvedTheme}
-                canvasMode={canvasMode}
-                pageSettings={pageSettings}
-                forceWhitePaper={forceWhitePaper}
-                onChangePageSettings={setPageSettings}
-                onOpenPreviewSettings={() => setPreviewSettingsOpen(true)}
-                onPageCountChange={setPageCount}
-                onScrollRatio={(ratio) => {
-                  if (syncScroll && viewMode === 'split') {
-                    editorRef.current?.scrollToRatio(ratio);
-                  }
-                }}
+            {viewMode === 'split' && (
+              <div
+                onMouseDown={startSplitResize}
+                onDoubleClick={() => setSplitRatio(0.5)}
+                title="Drag to resize · Double-click to reset 50/50"
+                className="w-[5px] bg-[var(--letra-border)]/70 hover:bg-indigo-500/50 active:bg-indigo-500 cursor-col-resize transition-colors shrink-0 relative z-10"
               />
-            </div>
-          )}
-        </main>
+            )}
+
+            {viewMode !== 'raw' && (
+              <div
+                style={
+                  viewMode === 'split' ? { width: `${(1 - splitRatio) * 100}%` } : { width: '100%' }
+                }
+                className="h-full min-w-0 overflow-hidden"
+              >
+                <MarkdownPreview
+                  ref={previewRef}
+                  html={rendered.html}
+                  documentTitle={rendered.frontmatterTitle || activeTab.title}
+                  theme={resolvedTheme}
+                  canvasMode={canvasMode}
+                  pageSettings={pageSettings}
+                  forceWhitePaper={forceWhitePaper}
+                  onChangePageSettings={setPageSettings}
+                  onOpenPreviewSettings={() => setPreviewSettingsOpen(true)}
+                  onPageCountChange={setPageCount}
+                  onScrollRatio={(ratio) => {
+                    if (syncScroll && viewMode === 'split') {
+                      editorRef.current?.scrollToRatio(ratio);
+                    }
+                  }}
+                />
+              </div>
+            )}
+          </main>
+        )}
       </div>
 
-      {/* Bottom Status Bar */}
-      <StatusBar
-        filePath={activeTab.filePath}
-        wordCount={rendered.wordCount}
-        charCount={rendered.charCount}
-        readingTimeMin={rendered.readingTimeMin}
-        pageCount={pageCount}
-        canvasMode={canvasMode}
-        viewMode={viewMode}
-        syncScroll={syncScroll}
-        onToggleSyncScroll={() => setSyncScroll((v) => !v)}
-        assetStorageMode={assetStorageMode}
-        onToggleAssetStorageMode={() => {
-          const next: AssetStorageMode =
-            assetStorageMode === 'local-folder' ? 'embed-base64' : 'local-folder';
-          setAssetStorageMode(next);
-          showToast(
-            next === 'local-folder'
-              ? isLetraArchivePath(activeTab.filePath)
-                ? 'Assets will be bundled inside your .letra package'
-                : 'Assets will be copied into ./assets/ next to your document'
-              : 'Assets will be embedded as base64 inside the Markdown'
-          );
-        }}
-        toastMessage={toastMessage}
-      />
+      {/* Bottom Status Bar (hidden in Focus Mode) */}
+      {!focusMode && (
+        <StatusBar
+          filePath={showStartScreen ? null : activeTab.filePath}
+          wordCount={showStartScreen ? 0 : rendered.wordCount}
+          charCount={showStartScreen ? 0 : rendered.charCount}
+          readingTimeMin={showStartScreen ? 0 : rendered.readingTimeMin}
+          pageCount={pageCount}
+          canvasMode={canvasMode}
+          viewMode={viewMode}
+          syncScroll={syncScroll}
+          onToggleSyncScroll={() => setSyncScroll((v) => !v)}
+          assetStorageMode={assetStorageMode}
+          onToggleAssetStorageMode={() => {
+            const next: AssetStorageMode =
+              assetStorageMode === 'local-folder' ? 'embed-base64' : 'local-folder';
+            setAssetStorageMode(next);
+            showToast(
+              next === 'local-folder'
+                ? isLetraArchivePath(activeTab.filePath)
+                  ? 'Assets will be bundled inside your .letra package'
+                  : 'Assets will be copied into ./assets/ next to your document'
+                : 'Assets will be embedded as base64 inside the Markdown'
+            );
+          }}
+          toastMessage={toastMessage}
+        />
+      )}
     </div>
   );
 };

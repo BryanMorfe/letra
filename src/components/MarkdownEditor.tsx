@@ -46,6 +46,7 @@ interface MarkdownEditorProps {
   fontSizePx: number;
   showLineNumbers: boolean;
   wordWrap: boolean;
+  hideToolbar?: boolean;
   onImportFiles: (files: File[]) => Promise<void>;
   onTriggerImportDialog: () => void;
   onScrollRatio?: (ratio: number) => void;
@@ -180,6 +181,7 @@ export const MarkdownEditor = React.forwardRef<MarkdownEditorHandle, MarkdownEdi
       fontSizePx,
       showLineNumbers,
       wordWrap,
+      hideToolbar = false,
       onImportFiles,
       onTriggerImportDialog,
       onScrollRatio,
@@ -445,23 +447,25 @@ export const MarkdownEditor = React.forwardRef<MarkdownEditorHandle, MarkdownEdi
         onDrop={handleDrop}
       >
         {/* Subtle Editorial Formatting Micro-Bar */}
-        <div className="flex items-center gap-0.5 px-3 h-9 shrink-0 border-b border-[var(--letra-border)] bg-[var(--letra-surface)]/70 backdrop-blur-sm overflow-x-auto no-scrollbar">
-          {toolbarItems.map((item) => (
-            <React.Fragment key={item.label}>
-              <button
-                type="button"
-                title={item.label}
-                onClick={item.action}
-                className="p-1.5 rounded-md text-[var(--letra-muted)] hover:text-[var(--letra-fg)] hover:bg-[var(--letra-hover)] transition-colors cursor-pointer shrink-0"
-              >
-                {item.icon}
-              </button>
-              {item.dividerAfter && (
-                <div className="w-px h-4 mx-1 bg-[var(--letra-border)] shrink-0" />
-              )}
-            </React.Fragment>
-          ))}
-        </div>
+        {!hideToolbar && (
+          <div className="flex items-center gap-0.5 px-3 h-9 shrink-0 border-b border-[var(--letra-border)] bg-[var(--letra-surface)]/70 backdrop-blur-sm overflow-x-auto no-scrollbar">
+            {toolbarItems.map((item) => (
+              <React.Fragment key={item.label}>
+                <button
+                  type="button"
+                  title={item.label}
+                  onClick={item.action}
+                  className="p-1.5 rounded-md text-[var(--letra-muted)] hover:text-[var(--letra-fg)] hover:bg-[var(--letra-hover)] transition-colors cursor-pointer shrink-0"
+                >
+                  {item.icon}
+                </button>
+                {item.dividerAfter && (
+                  <div className="w-px h-4 mx-1 bg-[var(--letra-border)] shrink-0" />
+                )}
+              </React.Fragment>
+            ))}
+          </div>
+        )}
 
         {/* CodeMirror Host */}
         <div ref={containerRef} className="flex-1 min-h-0 overflow-hidden" />

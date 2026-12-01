@@ -1,10 +1,12 @@
 import React from 'react';
-import { FileText, Package, Plus, X } from 'lucide-react';
+import { FileText, Home, Package, Plus, X } from 'lucide-react';
 import { isLetraArchivePath, type DocumentTab } from '../../shared/types';
 
 interface TabBarProps {
   tabs: DocumentTab[];
   activeTabId: string;
+  showStartScreen: boolean;
+  onShowStartScreen: () => void;
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
   onNewTab: () => void;
@@ -13,14 +15,33 @@ interface TabBarProps {
 export const TabBar: React.FC<TabBarProps> = ({
   tabs,
   activeTabId,
+  showStartScreen,
+  onShowStartScreen,
   onSelectTab,
   onCloseTab,
   onNewTab,
 }) => {
   return (
     <div className="flex items-center h-9 shrink-0 border-b border-[var(--letra-border)] bg-[var(--letra-chrome-bg)] px-2 gap-1 overflow-x-auto no-scrollbar select-none">
+      {/* Home / Open Recent Start Screen button */}
+      <button
+        type="button"
+        title="Start & Open Recent"
+        aria-label="Start and Open Recent"
+        onClick={onShowStartScreen}
+        className={`flex items-center justify-center h-7 px-2 rounded-lg text-xs shrink-0 transition-all cursor-pointer ${
+          showStartScreen
+            ? 'bg-[var(--letra-elevated)] text-indigo-500 shadow-xs ring-1 ring-[var(--letra-border)]'
+            : 'text-[var(--letra-muted)] hover:text-[var(--letra-fg)] hover:bg-[var(--letra-hover)]'
+        }`}
+      >
+        <Home className="w-3.5 h-3.5" />
+      </button>
+
+      <div className="w-px h-4 mx-0.5 bg-[var(--letra-border)] shrink-0" />
+
       {tabs.map((tab) => {
-        const active = tab.id === activeTabId;
+        const active = !showStartScreen && tab.id === activeTabId;
         const isDirty = tab.content !== tab.savedContent;
 
         return (
